@@ -263,15 +263,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* ==================================================================
      9. NEWSLETTER SIGNUP
+     The button is a link to Mailchimp's hosted signup page. The designed
+     Mailchimp popup is used when it can be, but Mailchimp shows it only once
+     per visitor, so anyone who has already had it follows the link instead.
   ================================================================== */
   const newsletterBtn = document.getElementById("newsletter-signup");
-  const newsletterStatus = document.getElementById("newsletter-status");
-  const newsletterFallback = document.getElementById("newsletter-fallback");
   const newsletterDialog = document.getElementById("newsletter-dialog");
   const newsletterPanel = newsletterDialog?.querySelector(".site-dialog-panel");
   const newsletterDialogStatus = document.getElementById("newsletter-dialog-status");
-  const newsletterDialogFallback = newsletterDialog?.querySelector(".newsletter-dialog-fallback");
   const newsletterLoader = newsletterDialog?.querySelector(".newsletter-loader");
+  let newsletterTimer = null;
+  let newsletterRequested = false;
 
   function setNewsletterDialog(open) {
     if (!newsletterDialog) return;
@@ -280,49 +282,25 @@ document.addEventListener("DOMContentLoaded", () => {
     if (open) requestAnimationFrame(() => newsletterPanel?.focus());
   }
 
-  function setNewsletterDialogMessage(message, showFallback = false) {
-    if (newsletterDialogStatus) newsletterDialogStatus.textContent = message;
-    if (newsletterDialogFallback) newsletterDialogFallback.hidden = !showFallback;
-    if (newsletterLoader) newsletterLoader.hidden = showFallback;
+  function mailchimpAlreadySeen() {
+    try {
+      return Object.keys(window.localStorage).some(key => /^mcforms-\d+-viewedVariations$/.test(key));
+    } catch {
+      return true; // Storage is blocked, so the popup cannot be relied on.
+    }
   }
 
-  function findVisibleMailchimpForm() {
-    const candidates = document.querySelectorAll(
-      "#PopupSignupForm_0, .mc-modal, .mc-banner, iframe[src*='mailchimp'], iframe[src*='form-assets']"
-    );
-    return Array.from(candidates).find(element => {
-      const style = window.getComputedStyle(element);
-      return !element.hidden && style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+  function mailchimpPopupIsVisible() {
+    return Array.from(document.querySelectorAll(".mcforms-wrapper")).some(wrapper => {
+      const step = wrapper.shadowRoot?.querySelector("form.step.visible");
+      return Boolean(step && step.getClientRects().length);
     });
   }
 
-  function waitForMailchimpForm(timeout = 7000) {
-    const started = Date.now();
-    const timer = window.setInterval(() => {
-      if (findVisibleMailchimpForm()) {
-        window.clearInterval(timer);
-        setNewsletterDialog(false);
-        if (newsletterStatus) newsletterStatus.textContent = "";
-        return;
-      }
-
-      if (Date.now() - started >= timeout) {
-        window.clearInterval(timer);
-        if (newsletterBtn) newsletterBtn.disabled = false;
-        const label = newsletterBtn?.querySelector("span");
-        if (label) label.textContent = "Sign Up for Deals";
-
-        if (document.querySelector("script[data-mailchimp-loader][data-loaded='true']")) {
-          setNewsletterDialog(false);
-          if (newsletterStatus) newsletterStatus.textContent = "";
-          return;
-        }
-
-        if (newsletterStatus) newsletterStatus.textContent = "Signup form could not load.";
-        if (newsletterFallback) newsletterFallback.hidden = false;
-        setNewsletterDialogMessage("The signup form could not load. You can email Riff's to sign up instead.", true);
-      }
-    }, 150);
+  function newsletterPopupFailed() {
+    window.clearInterval(newsletterTimer);
+    if (newsletterDialogStatus) newsletterDialogStatus.textContent = "The popup could not open. Use the button below to sign up.";
+    if (newsletterLoader) newsletterLoader.hidden = true;
   }
 
   newsletterDialog?.querySelectorAll("[data-newsletter-close]").forEach(trigger => {
@@ -331,87 +309,40 @@ document.addEventListener("DOMContentLoaded", () => {
       newsletterBtn?.focus();
     });
   });
+  newsletterDialog?.querySelector(".newsletter-dialog-fallback")?.addEventListener("click", () => setNewsletterDialog(false));
 
-  if (newsletterBtn) {
-    const mailchimpSrc = newsletterBtn.dataset.mailchimpSrc;
-    const defaultLabel = newsletterBtn.querySelector("span")?.textContent || newsletterBtn.textContent.trim();
+  newsletterBtn?.addEventListener("click", event => {
+    const popupSrc = newsletterBtn.dataset.mailchimpSrc;
+    const opensElsewhere = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (!popupSrc || !newsletterDialog || opensElsewhere || newsletterRequested || mailchimpAlreadySeen()) return;
 
-    const setNewsletterStatus = message => {
-      if (newsletterStatus) newsletterStatus.textContent = message;
-    };
+    event.preventDefault();
+    newsletterRequested = true;
+    setNewsletterDialog(true);
 
-    const setNewsletterLoading = loading => {
-      newsletterBtn.disabled = loading;
-      const label = newsletterBtn.querySelector("span");
-      if (label) label.textContent = loading ? "Opening Signup" : defaultLabel;
-    };
+    const script = document.createElement("script");
+    script.src = popupSrc;
+    script.async = true;
+    script.addEventListener("error", newsletterPopupFailed);
+    document.body.appendChild(script);
 
-    const showNewsletterFallback = () => {
-      if (newsletterFallback) newsletterFallback.hidden = false;
-    };
-
-    newsletterBtn.addEventListener("click", () => {
-      setNewsletterDialog(true);
-      setNewsletterDialogMessage("Connecting securely to Mailchimp…");
-
-      if (!mailchimpSrc) {
-        showNewsletterFallback();
-        setNewsletterDialogMessage("Mailchimp is not configured right now. You can email Riff's to sign up.", true);
-        return;
+    const started = Date.now();
+    newsletterTimer = window.setInterval(() => {
+      if (mailchimpPopupIsVisible()) {
+        window.clearInterval(newsletterTimer);
+        if (!newsletterDialog.hidden) setNewsletterDialog(false);
+      } else if (Date.now() - started > 10000) {
+        newsletterPopupFailed();
       }
-
-      const existingScript = document.querySelector("script[data-mailchimp-loader]");
-      if (existingScript) {
-        if (findVisibleMailchimpForm()) {
-          setNewsletterDialog(false);
-          return;
-        }
-
-        setNewsletterStatus(existingScript.dataset.loaded === "true" ? "Mailchimp is already loaded." : "Signup form is loading.");
-        if (existingScript.dataset.loaded === "true") {
-          setNewsletterDialog(false);
-          setNewsletterStatus("");
-        } else {
-          waitForMailchimpForm();
-        }
-        return;
-      }
-
-      setNewsletterLoading(true);
-      setNewsletterStatus("Signup form is opening.");
-      newsletterFallback?.setAttribute("hidden", "");
-
-      const script = document.createElement("script");
-      script.src = mailchimpSrc;
-      script.async = true;
-      script.dataset.mailchimpLoader = "true";
-
-      script.addEventListener("load", () => {
-        script.dataset.loaded = "true";
-        setNewsletterLoading(false);
-        setNewsletterDialog(false);
-        setNewsletterStatus("");
-      });
-
-      script.addEventListener("error", () => {
-        setNewsletterLoading(false);
-        setNewsletterStatus("Signup form could not load.");
-        showNewsletterFallback();
-        setNewsletterDialogMessage("Mailchimp could not load. You can email Riff's to sign up instead.", true);
-      });
-
-      document.body.appendChild(script);
-      waitForMailchimpForm();
-    });
-  }
+    }, 150);
+  });
 
   /* ==================================================================
      10. SALE POPUP
      Auto-detects assets/img/promotions/sale-banner.{avif,webp,png,jpg,...}.
-     The default banner is the fallback when no live image is present.
-     A sale-banner file replaces it; nav buttons always open the popup.
-     It auto-opens once on every page load and stays closed after dismissal
-     until the next load.
+     With no banner uploaded there is no sale: all sale content stays
+     hidden. With a banner, it shows in the hero, the top bar and header link to
+     it, and the popup opens only when a shopper asks for it.
   ================================================================== */
   const salePopup = document.getElementById("sale-popup");
   const salePopupPanel = salePopup?.querySelector(".sale-popup-panel");
@@ -419,8 +350,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const saleTriggers = document.querySelectorAll("[data-sale-trigger]");
   let saleReturnFocus = null;
   let salePopupOpenedAt = 0;
-  let salePopupSource = "automatic_popup";
-  let saleAutoOpenTimer = null;
+  let salePopupSource = "";
 
   function trackSaleEvent(eventName, params) {
     if (typeof window.gtag !== "function") return;
@@ -432,22 +362,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function openSalePopup(trigger, source = "automatic_popup") {
+  function openSalePopup(trigger, source) {
     if (!salePopup || !salePopup.hidden) return;
-    if (trigger) {
-      if (saleAutoOpenTimer !== null) {
-        window.clearTimeout(saleAutoOpenTimer);
-        saleAutoOpenTimer = null;
-      }
-    }
-    saleReturnFocus = trigger || null;
+    saleReturnFocus = trigger;
     salePopupSource = source;
     salePopup.hidden = false;
     document.body.classList.add("dialog-open");
     salePopupOpenedAt = Date.now();
-    trackSaleEvent("view_promotion", {
-      creative_slot: source
-    });
+    trackSaleEvent("select_promotion", { creative_slot: source });
     requestAnimationFrame(() => salePopupPanel?.focus());
   }
 
@@ -478,279 +400,62 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   if (salePopup && salePopupImg && saleTriggers.length) {
-    // Prefer highly compressed modern formats, then broadly supported raster
-    // formats. The first valid image wins when an owner uploads several.
-    const exts = ["avif", "webp", "png", "jpg", "jpeg", "svg", "gif"];
+    // The first match wins if several are uploaded. Upper-case endings are
+    // included because cameras and phones often save files as .JPG.
+    const exts = ["avif", "webp", "png", "jpg", "jpeg", "svg", "gif", "JPG", "PNG", "JPEG"];
     const saleAlt = "Current sale at Riff's Department Store. Visit your local store for details.";
-    // A unique cache key makes each newly uploaded sale image visible promptly.
-    const saleCacheKey = Date.now();
 
     saleTriggers.forEach(trigger => {
       trigger.addEventListener("click", () => {
         const fromMobileMenu = mobileMenu?.contains(trigger) || false;
         if (fromMobileMenu) setMobileMenu(false);
-        openSalePopup(fromMobileMenu ? menuBtn : trigger, fromMobileMenu ? "mobile_menu_sale_button" : "header_sale_button");
+        openSalePopup(fromMobileMenu ? menuBtn : trigger, trigger.dataset.saleTrigger);
       });
     });
 
-    // Show on each page load/reload. Closing only affects this page load;
-    // the header Sale buttons remain available for an explicit reopen.
-    saleAutoOpenTimer = window.setTimeout(() => {
-      saleAutoOpenTimer = null;
-      openSalePopup(null);
-    }, 900);
-
-    (function probe(i) {
-      if (i >= exts.length) return;
-      const candidate = "/assets/img/promotions/sale-banner." + exts[i] + "?v=" + saleCacheKey;
-      const test = new Image();
-      test.onload = () => {
-        salePopupImg.src = candidate;
-        salePopupImg.alt = saleAlt;
-      };
-      test.onerror = () => probe(i + 1);
-      test.src = candidate;
-    })(0);
-  }
-
-  /* ==================================================================
-     10b. BLACK FRIDAY HERO
-     Visibility is decided before paint by the inline script in index.html
-     (it adds .bf-live to <html>). This highlights today's deal, writes the
-     status line, and runs the full-flyer viewer.
-  ================================================================== */
-  const bfHero = document.getElementById("black-friday");
-  const bfDialog = document.getElementById("bf-flyer-dialog");
-  const bfDialogPanel = bfDialog?.querySelector(".site-dialog-panel");
-  const bfDialogImg = bfDialog?.querySelector("img[data-src]");
-  let bfReturnFocus = null;
-
-  function trackBlackFriday(eventName, slot) {
-    if (typeof window.gtag !== "function") return;
-    window.gtag("event", eventName, {
-      event_category: "sale_promotion",
-      promotion_name: "black_friday_2026",
-      promotion_creative: "black-friday",
-      creative_slot: slot
-    });
-  }
-
-  function openBfFlyer(trigger) {
-    if (!bfDialog || !bfDialog.hidden) return;
-    if (saleAutoOpenTimer !== null) {
-      window.clearTimeout(saleAutoOpenTimer);
-      saleAutoOpenTimer = null;
-    }
-    if (bfDialogImg && !bfDialogImg.getAttribute("src")) {
-      bfDialogImg.src = bfDialogImg.dataset.src;
-    }
-    bfReturnFocus = trigger || null;
-    bfDialog.hidden = false;
-    document.body.classList.add("dialog-open");
-    trackBlackFriday("select_promotion", "hero_view_flyer");
-    requestAnimationFrame(() => bfDialogPanel?.focus());
-  }
-
-  function closeBfFlyer(restoreFocus = true) {
-    if (!bfDialog || bfDialog.hidden) return;
-    bfDialog.hidden = true;
-    document.body.classList.remove("dialog-open");
-    if (restoreFocus) bfReturnFocus?.focus();
-  }
-
-  if (bfHero && document.documentElement.classList.contains("bf-live")) {
-    const pad = n => String(n).padStart(2, "0");
-    const isoDay = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-    const toLocalDate = iso => {
-      const [y, m, d] = iso.split("-").map(Number);
-      return new Date(y, m - 1, d);
-    };
-    const longDate = iso => toLocalDate(iso).toLocaleDateString("en-CA", { weekday: "long", month: "long", day: "numeric" });
-
-    // QA hook: ?bf-now=2026-11-18T14:30 simulates a time (with ?bf=preview).
-    const simulated = new URLSearchParams(window.location.search).get("bf-now");
-    const simulatedMs = simulated ? Date.parse(simulated) : NaN;
-    const clockOffset = Number.isNaN(simulatedMs) ? 0 : simulatedMs - Date.now();
-    const getNow = () => new Date(Date.now() + clockOffset);
-
-    const start = bfHero.dataset.bfStart || "";
-    const end = bfHero.dataset.bfEnd || "";
-    const dayCards = Array.from(bfHero.querySelectorAll(".bf-day[data-date]"));
-    const statusEl = bfHero.querySelector("[data-bf-status]");
-    const daysList = bfHero.querySelector("[data-bf-days]");
-    const countdown = bfHero.querySelector("[data-bf-countdown]");
-    const countdownLabel = bfHero.querySelector("[data-bf-countdown-label]");
-    const unitEls = {};
-    bfHero.querySelectorAll("[data-unit]").forEach(el => { unitEls[el.dataset.unit] = el; });
-    const daysUnit = bfHero.querySelector("[data-unit-wrap='d']");
-
-    let renderedDay = "";
-    let countdownTarget = null;
-    let countdownTimer = null;
-
-    const setStatus = (lead, rest) => {
-      if (!statusEl) return;
-      statusEl.textContent = "";
-      const strong = document.createElement("strong");
-      strong.textContent = lead;
-      statusEl.append(strong, " " + rest);
+    const showSale = src => {
+      [salePopupImg, document.getElementById("hero-sale-img")].forEach(image => {
+        if (!image) return;
+        image.src = src;
+        image.alt = saleAlt;
+      });
+      saleTriggers.forEach(trigger => { trigger.hidden = false; });
+      document.querySelectorAll("[data-no-sale]").forEach(element => { element.hidden = true; });
+      trackSaleEvent("view_promotion", { creative_slot: "homepage_hero" });
     };
 
-    const dealsFor = card => Array.from(card.querySelectorAll("li")).map(item => {
-      const clone = item.cloneNode(true);
-      clone.querySelectorAll("small, .sr-only").forEach(el => el.remove());
-      return clone.textContent.replace(/\s+/g, " ").trim();
-    });
-
-    function updateCountdown() {
-      if (!countdown || !countdownTarget) return;
-      const remaining = Math.max(0, countdownTarget - getNow());
-      const totalSeconds = Math.floor(remaining / 1000);
-      const days = Math.floor(totalSeconds / 86400);
-      const hours = Math.floor((totalSeconds % 86400) / 3600);
-      const mins = Math.floor((totalSeconds % 3600) / 60);
-      const secs = totalSeconds % 60;
-      const showDays = days > 0;
-
-      if (daysUnit) daysUnit.hidden = !showDays;
-      if (unitEls.d) unitEls.d.textContent = pad(days);
-      if (unitEls.h) unitEls.h.textContent = pad(hours);
-      if (unitEls.m) unitEls.m.textContent = pad(mins);
-      if (unitEls.s) unitEls.s.textContent = pad(secs);
-    }
-
-    // Rebuilds the day-dependent state. Runs on load and again whenever the
-    // local date rolls over, so a page left open at midnight stays correct.
-    function renderDay(today) {
-      renderedDay = today;
-      let todayCard = null;
-
-      dayCards.forEach(card => {
-        const date = card.dataset.date;
-        const name = card.querySelector(".bf-day-name");
-        card.classList.remove("is-today", "is-past");
-        card.removeAttribute("aria-current");
-        name?.querySelector(".bf-day-note")?.remove();
-
-        let noteText = "";
-        if (date === today) {
-          todayCard = card;
-          card.classList.add("is-today");
-          card.setAttribute("aria-current", "date");
-          noteText = " (today)";
-        } else if (date < today) {
-          card.classList.add("is-past");
-          noteText = " (ended)";
-        }
-        if (noteText && name) {
-          const note = document.createElement("span");
-          note.className = "sr-only bf-day-note";
-          note.textContent = noteText;
-          name.appendChild(note);
-        }
-      });
-
-      if (!start || !end) return;
-
-      if (today < start) {
-        countdownTarget = toLocalDate(start);
-        if (countdownLabel) countdownLabel.textContent = "Sale starts in";
-        const daysAway = Math.round((toLocalDate(start) - toLocalDate(today)) / 86400000);
-        setStatus(daysAway === 1 ? "Starts tomorrow:" : "Starts", `${longDate(start)}. New deals every day through ${longDate(end)} (Cyber Monday).`);
-      } else if (today > end) {
-        countdownTarget = null;
-        setStatus("Sale ended.", "Thanks for shopping Black Friday at Riff's.");
-      } else {
-        const tomorrow = toLocalDate(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        countdownTarget = tomorrow;
-        const lastDay = today === end;
-        if (countdownLabel) countdownLabel.textContent = lastDay ? "Last day! Sale ends in" : "Today's deals end in";
-        if (todayCard) {
-          const dayNumber = dayCards.indexOf(todayCard) + 1;
-          // A card can supply its own status (e.g. Cyber Monday has no 50% list).
-          const customStatus = todayCard.dataset.bfStatusText;
-          const position = lastDay ? "Final day" : `Day ${dayNumber} of ${dayCards.length}`;
-          const lead = customStatus ? `${position}:` : `${position}, today only:`;
-          const deals = dealsFor(todayCard);
-          const dealList = deals.length > 1 ? `${deals.slice(0, -1).join(", ")} and ${deals[deals.length - 1]}` : deals.join("");
-          setStatus(lead, customStatus || `50% off ${dealList}.`);
-        }
+    // Ask for every name at once without downloading anything. The version tag
+    // shows a replaced banner right away, yet keeps an unchanged one cached.
+    const findBanner = async ext => {
+      const url = "/assets/img/promotions/sale-banner." + ext;
+      try {
+        const response = await fetch(url, { method: "HEAD", cache: "no-cache" });
+        if (!response.ok || /^text\/html/.test(response.headers.get("content-type") || "")) return null;
+        const version = response.headers.get("etag") || response.headers.get("last-modified") || "";
+        return url + "?v=" + encodeURIComponent(version.replace(/^W\/|"/g, ""));
+      } catch {
+        return null;
       }
+    };
 
-      if (countdown) countdown.hidden = !countdownTarget;
-      updateCountdown();
+    // A damaged file is skipped in favour of the next one.
+    const tryBanner = ([src, ...others]) => {
+      if (!src) return;
+      const image = new Image();
+      image.onload = () => showSale(src);
+      image.onerror = () => tryBanner(others);
+      image.src = src;
+    };
 
-      // Bring today's card into view inside the swipeable row (no page scroll).
-      if (todayCard && daysList && daysList.scrollWidth > daysList.clientWidth) {
-        const listRect = daysList.getBoundingClientRect();
-        const cardRect = todayCard.getBoundingClientRect();
-        const inset = parseFloat(window.getComputedStyle(daysList).paddingLeft) || 0;
-        daysList.scrollLeft += cardRect.left - listRect.left - inset;
-      }
-    }
-
-    function tick() {
-      const today = isoDay(getNow());
-      if (today !== renderedDay) {
-        renderDay(today);
-      } else {
-        updateCountdown();
-      }
-      if (!countdownTarget && countdownTimer !== null) {
-        window.clearInterval(countdownTimer);
-        countdownTimer = null;
-      }
-    }
-
-    renderDay(isoDay(getNow()));
-    if (countdownTarget) countdownTimer = window.setInterval(tick, 1000);
-
-    // Timers are throttled in background tabs; resync as soon as it is visible.
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) tick();
-    });
-
-    trackBlackFriday("view_promotion", "homepage_hero");
-
-    bfHero.querySelectorAll("[data-bf-flyer-open]").forEach(trigger => {
-      trigger.addEventListener("click", () => openBfFlyer(trigger));
-    });
-    bfHero.querySelector("[data-bf-store-link]")?.addEventListener("click", () => {
-      trackBlackFriday("select_promotion", "hero_find_store");
-    });
-
-    // Community chips: scroll to the locator (handled by smooth scrolling)
-    // and pick that store in the dropdown so its details and map pin show.
-    bfHero.querySelectorAll("[data-bf-store]").forEach(link => {
-      link.addEventListener("click", () => {
-        const storeSelect = document.getElementById("store-select");
-        const option = storeSelect && Array.from(storeSelect.options).find(opt => opt.textContent === link.dataset.bfStore);
-        if (option) {
-          storeSelect.value = option.value;
-          storeSelect.dispatchEvent(new Event("change"));
-        }
-        trackBlackFriday("select_promotion", "hero_town_" + link.dataset.bfStore.replace(/^Riff's /, "").toLowerCase().replace(/[^a-z]+/g, "_"));
-      });
-    });
+    Promise.all(exts.map(findBanner)).then(found => tryBanner(found.filter(Boolean)));
   }
-
-  bfDialog?.querySelectorAll("[data-bf-flyer-close]").forEach(trigger => {
-    trigger.addEventListener("click", () => closeBfFlyer());
-  });
-  bfDialog?.querySelector("[data-bf-flyer-store]")?.addEventListener("click", () => {
-    trackBlackFriday("select_promotion", "flyer_find_store");
-    closeBfFlyer(false);
-  });
 
   document.addEventListener("keydown", event => {
     const activeDialog = newsletterDialog && !newsletterDialog.hidden
       ? newsletterDialog
-      : (bfDialog && !bfDialog.hidden
-        ? bfDialog
-        : (salePopup && !salePopup.hidden
-          ? salePopup
-          : (contactDialog && !contactDialog.hidden ? contactDialog : null)));
+      : (salePopup && !salePopup.hidden
+        ? salePopup
+        : (contactDialog && !contactDialog.hidden ? contactDialog : null));
 
     if (event.key === "Tab" && activeDialog) {
       const focusable = Array.from(activeDialog.querySelectorAll(
@@ -780,10 +485,6 @@ document.addEventListener("DOMContentLoaded", () => {
       newsletterBtn?.focus();
       return;
     }
-    if (bfDialog && !bfDialog.hidden) {
-      closeBfFlyer();
-      return;
-    }
     if (salePopup && !salePopup.hidden) {
       closeSalePopup("escape");
       return;
@@ -792,7 +493,29 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   /* ==================================================================
-     11. SERVICE WORKER
+     11. ANALYTICS: STORE ACTIONS
+     Counts the clicks that lead to a store visit (GA4 events).
+  ================================================================== */
+  document.addEventListener("click", event => {
+    if (typeof window.gtag !== "function" || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href], #newsletter-signup");
+    if (!link) return;
+
+    const href = link.getAttribute("href") || "";
+    const storeName = link.dataset.store;
+    if (link.id === "newsletter-signup") {
+      window.gtag("event", "newsletter_open");
+    } else if (href.startsWith("tel:")) {
+      window.gtag("event", "phone_click", { store_name: storeName || "Main office" });
+    } else if (href.startsWith("mailto:")) {
+      window.gtag("event", "email_click");
+    } else if (storeName) {
+      window.gtag("event", "get_directions", { store_name: storeName });
+    }
+  });
+
+  /* ==================================================================
+     12. SERVICE WORKER
   ================================================================== */
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {

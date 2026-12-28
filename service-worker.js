@@ -1,4 +1,6 @@
-const CACHE_NAME = "riffs-store-v47";
+// When styles.css, script.js or riffs-map.js change, bump this number and the
+// matching ?v= in the HTML files so returning visitors get the new version.
+const CACHE_NAME = "riffs-store-v49";
 const CORE_ASSETS = [
   "/",
   "/index.html",
@@ -6,16 +8,15 @@ const CORE_ASSETS = [
   "/404.html",
   "/assets/img/favicon_ico/site.webmanifest",
   "/assets/css/tailwind.min.css",
-  "/assets/css/styles.css",
-  "/assets/js/script.js",
-  "/assets/js/riffs-map.js",
+  "/assets/css/styles.css?v=49",
+  "/assets/js/script.js?v=49",
+  "/assets/js/riffs-map.js?v=49",
   "/assets/js/store-data.js",
   "/assets/img/Riffs.webp",
   "/assets/img/riffs-red.webp",
   "/assets/img/background.webp",
   "/assets/img/heritage.webp",
   "/assets/img/challenge.webp",
-  "/assets/img/promotions/sale-banner-default.svg",
   "/assets/img/favicon_ico/favicon.ico",
   "/assets/img/favicon_ico/favicon.svg",
   "/assets/img/favicon_ico/favicon-32x32.png",
@@ -60,8 +61,10 @@ self.addEventListener("fetch", event => {
     event.respondWith(
       fetch(request)
         .then(response => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+          }
           return response;
         })
         .catch(() => caches.match(request).then(response => {
@@ -74,16 +77,9 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  // Sale banner images change independently of app releases.
-  // Cache uploaded sale images only through the network, not the app cache.
-  // Live sale images are always fetched fresh; the placeholder is cached offline.
+  // Sale banners change independently of site releases, so they always come
+  // from the network and are never stored in the app cache.
   if (requestUrl.pathname.startsWith("/assets/img/promotions/")) {
-    if (requestUrl.pathname.endsWith("/sale-banner-default.svg")) {
-      event.respondWith(
-        caches.match(request).then(cached => cached || fetch(request))
-      );
-      return;
-    }
     event.respondWith(fetch(request));
     return;
   }

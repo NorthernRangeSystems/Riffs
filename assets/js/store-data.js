@@ -1,6 +1,8 @@
 // assets/js/store-data.js
 // All 20 Riff's Department Store locations - Newfoundland & Labrador
 // Family-owned since 1939
+// If a store changes, also update its entry in index.html (structured data in
+// the <head>, and the #locations-list cards that search engines read).
 // Coordinates verified December 2025 - pin-point accurate
 
 export const stores = [
@@ -17,8 +19,8 @@ export const stores = [
   { name: "Riff's Harbour Breton", address: "16-18 Canada Drive, Harbour Breton, NL A0H 1P0, Canada", phone: "(709) 885-2022", google: "https://share.google/EfaCXbEZvXDnbUCbJ", coords: { lat:47.47575651423332, lng: -55.82917900325153 } },
   { name: "Riff's Lewisporte", address: "Main St, Lewisporte Mall, Lewisporte, NL A0G 3A0, Canada", phone: "(709) 535-6608", google: "https://share.google/GoFxqbSlBQyCnzXUj", coords: { lat:49.21567520194142, lng: -55.052144926444754 } },
   { name: "Riff's Marystown", address: "640 Queen St, Marystown, NL A0E 2M0, Canada", phone: "(709) 279-1651", google: "https://share.google/fos7cXJA1pVR1imdo", coords: { lat:47.16125679954689, lng: -55.156884205117635 } },
-  { name: "Riff's Port Aux Basques", address: "Grand Bay Road, Grand Bay Mall, Port aux Basques, NL A0M 1C0, Canada", phone: "(709) 695-7322", google: "https://share.google/zYjKpKAkfcYUYxUG6", coords: { lat:47.58742414588747, lng: -59.16557502056657 } },
-  { name: "Riff's Port Aux Choix", address: "45 Fisher St, Port Aux Choix, NL A0K 4C0, Canada", phone: "(709) 861-3520", google: "https://share.google/3JXAp6jjcirI10BrM", coords: { lat:50.705008976649495, lng: -57.35391403190909 } },
+  { name: "Riff's Port aux Basques", address: "Grand Bay Road, Grand Bay Mall, Port aux Basques, NL A0M 1C0, Canada", phone: "(709) 695-7322", google: "https://share.google/zYjKpKAkfcYUYxUG6", coords: { lat:47.58742414588747, lng: -59.16557502056657 } },
+  { name: "Riff's Port au Choix", address: "45 Fisher St, Port au Choix, NL A0K 4C0, Canada", phone: "(709) 861-3520", google: "https://share.google/3JXAp6jjcirI10BrM", coords: { lat:50.705008976649495, lng: -57.35391403190909 } },
   { name: "Riff's Roddickton", address: "51 Major St, Roddickton, NL A0K 4P0, Canada", phone: "(709) 457-2411", google: "https://share.google/bgRWN3daETXWrzoER", coords: { lat:50.88363476068675, lng: -56.11612856443296 } },
   { name: "Riff's Springdale", address: "197 Little Bay Rd, Springdale, NL A0J 1T0, Canada", phone: "(709) 673-4141", google: "https://share.google/fTzVDfqJ4xwKVfCG5", coords: { lat:49.50504725069855, lng: -56.090200333825564 } },
   { name: "Riff's St. Albans", address: "102 Main St, St. Albans, NL A0H 2E0, Canada", phone: "(709) 538-3370", google: "https://share.google/oYKP0MKhyEULvNg0V", coords: { lat:47.878013386419745, lng: -55.8446520032298 } },

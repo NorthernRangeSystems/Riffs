@@ -35,6 +35,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function createDirectionsLink(store, className) {
     const link = createElement("a", className, "View on Google Maps");
     link.href = store.google;
+    link.dataset.store = store.name;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
 
@@ -65,6 +66,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const mapLink = createDirectionsLink(store, "text-brand hover:text-brand-dark font-semibold text-sm inline-flex items-center gap-1");
 
     phoneLink.href = getTelHref(store.phone);
+    phoneLink.dataset.store = store.name;
     phoneWrap.appendChild(phoneLink);
     card.append(title, address, phoneWrap, mapLink);
     return card;
@@ -94,7 +96,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (typeof L === "undefined") {
     loadingDiv.className = "map-load-error";
-    loadingDiv.textContent = "The interactive map is unavailable. Choose a store above or use the full location list below.";
+    loadingDiv.textContent = "The interactive map is unavailable. Use the full location list below for addresses and phone numbers.";
     if (touchOverlay) touchOverlay.hidden = true;
     return;
   }
@@ -207,6 +209,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const telHref = getTelHref(store.phone);
 
+    if (typeof window.gtag === "function") {
+      window.gtag("event", "select_store", { store_name: store.name });
+    }
+
     if (moveMap) {
       if (prefersReducedMotion) map.setView([store.coords.lat, store.coords.lng], 13);
       else map.flyTo([store.coords.lat, store.coords.lng], 13, { duration: 1.1 });
@@ -232,16 +238,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const phone = createElement("p");
     const phoneLink = createElement("a", "font-semibold text-brand hover:underline", store.phone);
     phoneLink.href = telHref;
+    phoneLink.dataset.store = store.name;
     phone.append(createElement("strong", "store-detail-label", "Phone"), phoneLink);
 
     const actions = createElement("div", "store-info-actions");
     const directions = createElement("a", "", "Get Directions");
     directions.href = store.google;
+    directions.dataset.store = store.name;
     directions.target = "_blank";
     directions.rel = "noopener noreferrer";
 
     const callStore = createElement("a", "", "Call Store");
     callStore.href = telHref;
+    callStore.dataset.store = store.name;
 
     details.append(address, phone);
     actions.append(directions, callStore);
